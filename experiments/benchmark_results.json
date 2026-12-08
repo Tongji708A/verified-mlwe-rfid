@@ -1,0 +1,62 @@
+{
+  "target_paper": "arXiv:2511.20630v3 (QRL-RFID, Kumar, Joshi, Dixit, Kasbekar)",
+  "trials": 500,
+  "qrl_honest_accept": 500,
+  "atk1a_mitm_ghost_tag": 500,
+  "atk1b_2query_Pr_exact": 500,
+  "atk1b_2query_xs_exact": 500,
+  "atk1b_2query_full_auth": 500,
+  "atk1c_rogue_reader_to_tag": 500,
+  "atk1c_fake_server_to_reader": 500,
+  "atk2_1session_locked_coord_frac": 0.49975,
+  "atk2_2session_same_correct": 500,
+  "atk2_2session_diff_correct": 500,
+  "atk2_zt_exact_200trials": {
+    "K8": 0,
+    "K12": 109,
+    "K16": 195,
+    "K20": 198,
+    "K24": 200
+  },
+  "atk3_f257_trials": 20,
+  "atk3_f257_exact_key_recovered": 20,
+  "atk3_f257_mean_solve_ms": 989.799,
+  "atk3_patched_server_forged_500": 500,
+  "mlwe_rfid": {
+    "honest_accept": 500,
+    "mean_rejection_attempts": 1.314,
+    "atk1a_mitm": 0,
+    "atk1b_zero_chal": 0,
+    "atk1c_rogue_reader": 0,
+    "atk1c_fake_server": 0,
+    "atk2_passive_guess_acc": 0.528,
+    "tag_ms": 0.1731,
+    "reader_ms": 0.167,
+    "server_ms_N1": 0.3143,
+    "wireless_tag_reader_bytes": 3312,
+    "total_comm_bytes": 9912,
+    "tag_nvm_seeded_bytes": 96
+  },
+  "qrl_rfid_perf": {
+    "tag_ms": 0.0727,
+    "reader_ms": 0.1082,
+    "wireless_tag_reader_bytes_paper": 6210,
+    "wireless_tag_reader_bytes_9bit_packed": 6946,
+    "total_comm_bytes_paper": 20710,
+    "total_comm_bytes_9bit_packed": 23236,
+    "tag_nvm_seeded_bytes": 5152,
+    "server_scale_ms": {
+      "N1": 0.146,
+      "N100": 1.2779,
+      "N1000": 11.722,
+      "N5000": 57.9097
+    }
+  },
+  "mlwe_server_scale_ms": {
+    "N1": 0.2759,
+    "N100": 0.2773,
+    "N1000": 0.2798,
+    "N5000": 0.2793
+  },
+  "environment": "Single-core native C11 benchmark (clang 22.1.4 -O3)"
+}

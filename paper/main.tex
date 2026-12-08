@@ -1,0 +1,314 @@
+\documentclass[journal]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{mathtools}
+\usepackage{amsthm}
+\usepackage{newtxtext}
+\usepackage[vvarbb]{newtxmath}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usetikzlibrary{positioning}
+\usetikzlibrary{calc}
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+\renewcommand{\dbltopfraction}{0.88}
+\renewcommand{\topfraction}{0.88}
+\renewcommand{\textfraction}{0.10}
+
+\definecolor{figBlue}{HTML}{0055B3}
+\definecolor{figAmber}{HTML}{B82514}
+\definecolor{figTeal}{HTML}{006B38}
+\definecolor{figNavy}{HTML}{003366}
+\definecolor{fillBlue}{HTML}{D9EAF9}
+\definecolor{fillAmber}{HTML}{FADBD2}
+\definecolor{fillTeal}{HTML}{D4EFE0}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{proposition}{Proposition}
+
+\newcommand{\QRLRFID}{\texorpdfstring{\textsf{QRL-RFID}}{QRL-RFID}}
+\newcommand{\MLWERFID}{\texorpdfstring{\textsf{MLWE-RFID}}{MLWE-RFID}}
+\newcommand{\HMAC}{\mathsf{HMAC}}
+
+\begin{document}
+
+\title{Rejection-Sampled Module-LWE Three-Party RFID Authentication via Zero-Challenge and Noiseless-Lattice Cryptanalysis}
+
+\author{Hao~Xu,~\IEEEmembership{Member,~IEEE}%
+\thanks{\textbf{Preliminary Working Draft (December 2026, not yet peer-reviewed).} H.~Xu is with the College of Electronic and Information Engineering, Tongji University, Shanghai, China (electronic mail \texttt{hxu@tongji.edu.cn}). \textbf{Disclaimer and Rights Statement.} This preliminary manuscript reports independent non-commercial academic research provided strictly ``AS IS'' without warranty of any kind. All external schemes analyzed in this preliminary manuscript remain the exclusive intellectual property and credit of their respective original authors. Companion preliminary verification artifacts are archived at \url{https://github.com/Tongji708A/verified-mlwe-rfid}.}}
+
+\maketitle
+
+\begin{abstract}
+Post-quantum radio-frequency identification systems require mutual authentication across untrusted wireless tag-reader and wired reader-server links. A recent lattice scheme by Kumar \emph{et al.} (\QRLRFID{}) claims inhomogeneous short integer solution security and unlinkability. It also claims constant-time server scaling and formal Dolev-Yao safety in AVISPA. This paper presents an algebraic cryptanalysis of \QRLRFID{} and builds a repaired module-lattice protocol named \MLWERFID{}. First, setting the scalar challenges and masked commitments to zero annihilates both device syndromes at the server. The server omits checking extracted identities against stored records, while the reader hash omits tag commitments. Active attackers therefore inject forged ghost tags with zero secrets. Two zero-secret server queries decode the entire 2048-element reader permutation and server secret via disjoint parity separation in $\mathbb{Z}_{257}$. Second, adding two binary vectors under a permutation modulo $257$ produces non-wrapping $\{0,1,2\}$ coordinates. Passive observers distinguish same-tag transcripts in two sessions and recover the full permuted identity within twenty-four sessions. Third, even if the server rejects zero challenges and checks stored identities, subtracting the leaked permuted identity exposes noiseless affine equations over $\mathbb{F}_{257}$. Gaussian elimination over 2068 passive transcripts recovers the exact secret matrix and 2048-bit tag identity in $0.99$~s without lattice reduction. \MLWERFID{} resolves all four defects through a worst-case-error-free 896-byte Module-LWE anonymous envelope, Lyubashevsky rejection sampling and full three-party transcript binding. Native C11 benchmarks and twenty-eight Lean~4 theorems verify all attacks and repairs.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Lattice cryptanalysis, Module-LWE, post-quantum authentication, protocol verification, radio-frequency identification, rejection sampling.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:intro}
+
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[
+  scale=0.90, every node/.style={transform shape},
+  font=\footnotesize,
+  box/.style={draw=figNavy, rounded corners=3pt, thick, align=center, minimum height=0.88cm, inner sep=4.3pt},
+  arr/.style={-{Stealth[length=2.2mm]}, thick}
+]
+\node[font=\footnotesize\bfseries, text=figAmber] at (-4.35, 2.38) {(a) Zero-Challenge \& Noiseless $\mathbb{F}_{257}$ Collapse in QRL-RFID};
+
+\node[box, fill=fillAmber, minimum width=3.45cm] (zchal) at (-6.30, 1.20) {Zero Challenge $\alpha=\gamma=0$\\Unchecked IDs $c_5, c_{10}$};
+\node[box, fill=fillAmber, minimum width=3.35cm] (tern) at (-2.30, 1.20) {Binary Sum $c_1=P_t(x_t+x_1)$\\Noiseless $c_3=(A_tu_t\Vert H_2)+x_t$};
+
+\node[box, fill=fillAmber, minimum width=3.45cm] (prbreak) at (-6.30, -0.48) {$2$-Query Exact $P_r, x_s$ Oracle\\MITM Ghost-Tag Injection\\Rogue Reader \& Fake Server};
+\node[box, fill=fillAmber, minimum width=3.35cm] (f257break) at (-2.30, -0.48) {$2$-Session $\{0,2\}$ Linkability\\$\mathbb{F}_{257}$ GaussElim Key Recovery\\$O(N_T)$ Scan ($57.9\text{ ms}$ at $5000$)};
+
+\draw[arr, figAmber] (zchal.south) -- node[left, font=\scriptsize] {$c_4,c_9=0$} (prbreak.north);
+\draw[arr, figAmber] (tern.south) -- node[right, font=\scriptsize] {$0.99\text{ s}$} (f257break.north);
+\draw[arr, figNavy] (zchal.south east) -- (f257break.north west);
+
+\node[font=\footnotesize\bfseries, text=figBlue] at (4.38, 2.38) {(b) Module-LWE Envelope \& Rejection Sampling in MLWE-RFID};
+
+\node[box, fill=fillBlue, minimum width=3.40cm] (kemenv) at (2.40, 1.20) {$896$-B Module-LWE Envelope\\Error $1.31\text{M} < \lfloor q/4\rfloor$\\$O(1)$ Hash-Table ID Lookup};
+\node[box, fill=fillBlue, minimum width=3.40cm] (rejsmp) at (6.35, 1.20) {Non-Zero $c\in B_{32}$ ($\kappa=32$)\\Rejection Bound $B-\kappa$\\Full $3$-Party MAC Binding};
+
+\node[box, fill=fillTeal, minimum width=7.35cm] (repaired) at (4.38, -0.48) {Exact Uniform Responses ($\Delta_{\mathrm{TV}}=0$, $0/500$ Attacks, $28$ Lean~4 Proofs)\\$53.7\times$ Smaller Seeded Tag NVM ($96\text{ B}$), $0.279\text{ ms}$ Server at $N_T=5000$};
+
+\draw[arr, figBlue] (kemenv.south) -- (kemenv.south |- repaired.north);
+\draw[arr, figBlue] (rejsmp.south) -- (rejsmp.south |- repaired.north);
+\end{tikzpicture}
+\caption{Structural comparison between (a) the four algebraic collapses in \QRLRFID{}~\cite{kumar2025qrlrfid} and (b) the repaired module-lattice architecture of \MLWERFID{}.}
+\label{fig:arch}
+\end{figure*}
+
+Radio-frequency identification (RFID) deployments connect low-power tags, mobile readers and backend databases over open channels. Classical RFID handshakes built on elliptic curves fail against quantum adversaries running Shor's algorithm. Several lattice-based RFID protocols~\cite{cayrel2012lattice,soni2025lb} assume an authenticated wired link between the reader and the backend server. Distributed cloud readers break that assumption because intermediate gateways traverse untrusted networks.
+
+Kumar \emph{et al.}~\cite{kumar2025qrlrfid} recently proposed a three-party lattice protocol (denoted \QRLRFID{} below) for untrusted tag-reader and reader-server links. \QRLRFID{} relies on the inhomogeneous short integer solution (ISIS) assumption~\cite{ajtai1996generating,micciancio2007worst,gentry2008trapdoors} over $\mathbb{Z}_{257}$ with vector dimension $m=2048$ and syndrome height $n=64$. The authors report resistance against impersonation, man-in-the-middle (MITM), replay and tracking attacks together with an AVISPA~\cite{armando2005avispa} Dolev-Yao~\cite{dolev1983security} safety proof.
+
+When we mechanized the verification equations of \QRLRFID{} in Lean~4~\cite{moura2021lean4}, every claimed security property failed. Fig.~\ref{fig:arch}(a) summarizes four structural defects. First, scalar challenges $\alpha,\gamma\in\mathbb{Z}_{257}$ admit zero values that erase the secret syndromes $y_t\alpha$ and $y_r\gamma$ during server verification. The server checks hash consistency on its computed vectors $c_4$ and $c_{10}$ without comparing extracted identities $c_5$ and $c_{10}$ against database records. An attacker with zero prior secrets extracts the entire $2048\times 2048$ reader permutation $P_r$ and the server challenge $x_s$ in two active queries. Second, transmitting $c_1 = P_t(x_t + x_1) \bmod 257$ for binary vectors $x_t,x_1\in\{0,1\}^{2048}$ avoids modular wrap-around and leaks deterministic $\{0,1,2\}$ support constraints. Third, even after patching zero challenges and adding database equality checks, \QRLRFID{} injects zero LWE noise into $\beta$ and $c_3$. Passive eavesdroppers solve a noiseless $\mathbb{F}_{257}$ linear system across $2068$ sessions and recover the exact 2048-bit tag secret $x_t$ in $0.99$~s. Fourth, provisioning distinct secret matrices $(A_t,P_t)$ per tag without an index forces an $O(N_T)$ server scan while consuming $20.71$~KB per handshake.
+
+We construct a repaired post-quantum three-party protocol named \MLWERFID{} over the module ring $R_q = \mathbb{Z}_q[X]/(X^{256}+1)$ with prime $q=8{,}380{,}417$ and rank $k=2$~\cite{langlois2015worst,fips203,fips204}. Fig.~\ref{fig:arch}(b) outlines the design. Each tag wraps its 128-bit identifier and session nonce inside an 896-byte compressed Module-LWE anonymous envelope whose worst-case decryption noise remains strictly below $\lfloor q/4\rfloor$. Both the tag and the reader prove possession of short Module-LWE secrets via Lyubashevsky rejection sampling~\cite{lyubashevsky2012lattice} under non-zero weight-32 challenges.
+
+This preliminary manuscript makes three contributions.
+\begin{enumerate}
+\item We prove four polynomial-time attacks against \QRLRFID{} covering two-query permutation extraction, passive linking and $\mathbb{F}_{257}$ key recovery.
+\item We design \MLWERFID{} with $O(1)$ anonymous server lookup, exact response uniformity and $53.7\times$ smaller seeded tag memory.
+\item We release native C11 benchmarks and twenty-eight zero-\texttt{sorry} Lean~4.31.0 theorems verifying all attacks and module-lattice guarantees.
+\end{enumerate}
+
+\section{Review of Baseline \QRLRFID{}}
+\label{sec:review}
+
+During setup, the server selects prime $q=257$ along with dimensions $n=64$ and $m=2048$~\cite{kumar2025qrlrfid}. Public hashes $H_1:\{0,1\}^*\to\{0,1\}^{256}$ and $H_2:\mathbb{Z}_q^n\to\mathbb{Z}_q^{m-n}$ are embedded in all entities. For each tag $t$, the server samples binary $x_t\in\{0,1\}^m\setminus\{\mathbf{0}\}$, permutation matrix $P_t$ for $\pi_t\in S_m$ and $A_t\in\mathbb{Z}_q^{n\times m}$. The tag syndrome is $y_t = A_t x_t \bmod q$. Each reader $r$ similarly receives $(x_r, P_r, P_r^{-1}, A_r)$ with $y_r = A_r x_r \bmod q$. The server stores $(x_t, y_t, P_t, P_t^{-1}, A_t, A_t P_t^{-1})$ and $(x_r, y_r, P_r, P_r^{-1}, A_r, A_r P_r^{-1})$.
+
+Authentication executes eight steps across the untrusted tag-reader and reader-server links.
+\begin{enumerate}
+\item \emph{Step~1:} Reader $r$ samples $\alpha\xleftarrow{R}\mathbb{Z}_q$ and sends $(\mathsf{Query},\alpha)$ to tag $t$.
+\item \emph{Step~2:} Tag $t$ samples $u_t\xleftarrow{R}\mathbb{Z}_q^m$ and $x_1\xleftarrow{R}\{0,1\}^m$, then sends $(\beta,c_1,c_2,c_3)$ to reader $r$ (modulo $q$):
+\begin{align}
+\beta &= P_t(u_t + x_t\alpha), & c_1 &= P_t(x_t + x_1), \nonumber\\
+c_2 &= H_1(c_1, A_t u_t), & c_3 &= (A_t u_t \Vert H_2(A_t u_t)) + x_t. \label{eq:qrl_tag}
+\end{align}
+\item \emph{Step~3:} Reader $r$ samples $\gamma\xleftarrow{R}\mathbb{Z}_q$, $u_r\xleftarrow{R}\mathbb{Z}_q^m$ and $x_2\xleftarrow{R}\{0,1\}^m$, computes (modulo $q$)
+\begin{align}
+\delta &= P_r(u_r + x_r\gamma), & c_6 &= P_r(x_r + x_2), \nonumber\\
+c_7 &= H_1(c_1, x_r), & c_8 &= (A_r u_r \Vert H_2(A_r u_r)) + x_r, \label{eq:qrl_rdr}
+\end{align}
+and forwards $(\alpha,\beta,c_1,c_2,c_3,\gamma,\delta,c_6,c_7,c_8)$ to the server.
+\item \emph{Step~4:} In Step~4.1, the server computes $c_9 = A_r P_r^{-1}\delta - y_r\gamma$ and $c_{10} = c_8 - (c_9\Vert H_2(c_9))$, checking only $c_7 \stackrel{?}{=} H_1(c_1,c_{10})$. In Step~4.2, the server computes $c_4 = A_t P_t^{-1}\beta - y_t\alpha$ and $c_5 = c_3 - (c_4\Vert H_2(c_4))$, checking only $c_2 \stackrel{?}{=} H_1(c_1,c_4)$. In Step~4.3, the server samples $x_s\xleftarrow{R}\{0,1\}^m$ and sends $c_{11} = P_r(x_s + P_r^{-1}c_6 - c_{10}) \bmod q$.
+\item \emph{Steps~5--8:} Reader $r$ sets $c_{12} = P_r^{-1}c_{11} - x_2$ and returns $c_{13} = H_1(c_{12},x_2)$. The server checks $c_{13} \stackrel{?}{=} H_1(x_s, P_r^{-1}c_6 - c_{10})$ and sends $c_{14} = H_1(P_t^{-1}(\beta - c_1\alpha))$ and $c_{15} = H_1(P_r^{-1}(\delta - c_6\gamma))$. Reader $r$ checks $H_1(u_r - x_2\gamma) \stackrel{?}{=} c_{15}$ and relays $c_{14}$ to tag $t$, which checks $H_1(u_t - x_1\alpha) \stackrel{?}{=} c_{14}$.
+\end{enumerate}
+
+\section{Cryptanalysis of \QRLRFID{}}
+\label{sec:attacks}
+
+\subsection{Attack 1: Zero-Challenge Annihilation, Ghost-Tag MITM and Two-Query Permutation Oracle}
+\label{subsec:atk1}
+
+Look at Steps~4.1 and~4.2 in Section~\ref{sec:review} (and Figure~2 of~\cite{kumar2025qrlrfid}). Neither step excludes $\alpha=0$ or $\gamma=0$, and neither step checks $c_{10} \stackrel{?}{=} x_r$ or $c_5 \stackrel{?}{=} x_t$. In addition, $c_7 = H_1(c_1, x_r)$ in~\eqref{eq:qrl_rdr} hashes only $c_1$ while leaving $(\alpha,\beta,c_2,c_3)$ unbound.
+
+\begin{proposition}[Ghost-Tag MITM and Two-Query $P_r$ Oracle]
+\label{prop:atk1}
+Against \QRLRFID{} over $\mathbb{Z}_{257}$, two active attacks hold.
+\begin{enumerate}
+\item An active MITM on the reader-server link with zero secrets replaces $(\alpha,\beta,c_2,c_3)$ by $(0,\mathbf{0}_m,H_1(c_1,\mathbf{0}_n),(\mathbf{0}_n\Vert H_2(\mathbf{0}_n)) + x_{\mathrm{fake}})$ while preserving $(c_1,\gamma,\delta,c_6,c_7,c_8)$. Both the server and the honest reader accept, and the server extracts $c_5 = x_{\mathrm{fake}}$ with probability $1$.
+\item An external attacker with zero secrets and zero eavesdropped sessions recovers the entire permutation $\pi_r\in S_{2048}$ and the server nonce $x_s\in\{0,1\}^{2048}$ in two active queries, completing Step~6.1 on the second query itself.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+For part~1, substituting $\alpha'=0$ and $\beta'=\mathbf{0}_m$ into Step~4.2 gives $c_4 = A_t P_t^{-1}\mathbf{0}_m - y_t\cdot 0 = \mathbf{0}_n$ for every stored $(A_t,P_t,y_t)$. Hence $c'_2 = H_1(c_1,\mathbf{0}_n) = H_1(c_1,c_4)$ passes Step~4.2 and $c_5 = c'_3 - (\mathbf{0}_n\Vert H_2(\mathbf{0}_n)) = x_{\mathrm{fake}}$. Because $c_1$ is unchanged, Step~4.1 and Steps~5--7 succeed unchanged, directly refuting Section~5.1 of~\cite{kumar2025qrlrfid}.
+
+For part~2, let $(P_r v)_j = v_{\pi_r(j)}$. In Query~$k\in\{1,2\}$, the attacker chooses $v^{(k)}\in\{0,\dots,127\}^m$, sets $c_{10}^{*(k)} = 2v^{(k)} \bmod 257$, and sends $\alpha=\gamma=0$, $\beta=\delta=c_6=\mathbf{0}_m$, $c_1=\mathbf{0}_m$, $c_2=H_1(c_1,\mathbf{0}_n)$, $c_3=(\mathbf{0}_n\Vert H_2(\mathbf{0}_n))$, $c_7=H_1(c_1,c_{10}^{*(k)})$ and $c_8=(\mathbf{0}_n\Vert H_2(\mathbf{0}_n))+c_{10}^{*(k)}$. Step~4.1 computes $c_9=\mathbf{0}_n$ and $c_{10}=c_{10}^{*(k)}$, passing $c_7=H_1(c_1,c_{10})$. Step~4.3 returns $c_{11}^{(k)} = P_r(x_s^{(k)} - 2v^{(k)}) \bmod 257$. For each row $j$, let $b_j = (P_r x_s^{(k)})_j \in \{0,1\}$ and $u_j = (-c_{11}^{(k)})_j \bmod 257 = (2v^{(k)}_{\pi_r(j)} - b_j) \bmod 257$. When $b_j=0$, $u_j \in \{0,2,\dots,254\}$. When $b_j=1$, $u_j = 256$ if $v^{(k)}_{\pi_r(j)}=0$ and $u_j \in \{1,3,\dots,253\}$ otherwise. These two sets are disjoint in $\mathbb{Z}_{257}$, uniquely decoding both $v^{(k)}_{\pi_r(j)}$ and $b_j$. Choosing $v^{(1)}_i = i \bmod 128$ and $v^{(2)}_i = \lfloor i/128\rfloor$ reconstructs $\pi_r(j) = 128 v^{(2)}_{\pi_r(j)} + v^{(1)}_{\pi_r(j)}$ for all $j\in\{0,\dots,2047\}$ and recovers $x_s^{(2)} = P_r^{-1} b^{(2)}$, allowing $c_{13} = H_1(x_s^{(2)}, -c_{10}^{*(2)})$ to pass Step~6.1 with probability~$1$.
+\end{proof}
+
+Two corollaries follow immediately. First, an unregistered rogue reader relays an honest tag's $(\alpha,\beta,c_1,c_2,c_3)$ alongside zero-secret reader fields. The server returns a genuine $c_{14}$ token that deceives the honest tag in Step~8. Second, once $\pi_r^{-1}$ is known, an offline attacker computes $c_{15} = H_1(P_r^{-1}(\delta - c_6\gamma)) = H_1(u_r - x_2\gamma)$ to impersonate the server in Step~7.
+
+\subsection{Attack 2: Ternary Support Leakage and Passive Linking}
+\label{subsec:atk2}
+
+Because $P_t$ is a permutation matrix and $x_t,x_1\in\{0,1\}^m$, let $z_t = P_t x_t \in \{0,1\}^m$ and $\tilde{x}_1 = P_t x_1 \in \{0,1\}^m$. Over $\mathbb{Z}_{257}$, addition in $c_1 = z_t + \tilde{x}_1 \bmod 257$ never wraps modulo $257$. Every coordinate $(c_1)_j$ lies in $\{0,1\}$ when $(z_t)_j = 0$ and lies in $\{1,2\}$ when $(z_t)_j = 1$.
+
+Consequently, observing $(c_1)_j = 0$ locks $(z_t)_j = 0$ with certainty, while observing $(c_1)_j = 2$ locks $(z_t)_j = 1$ with certainty. A single passive packet reveals roughly half of $z_t$ on average and exposes $\mathrm{wt}(x_t) + \mathrm{wt}(x_1) = \sum_{j=1}^m (c_1)_j$. Across two passive sessions, transcripts from the same tag never exhibit $\{(c_1^{(1)})_j, (c_1^{(2)})_j\} = \{0,2\}$ at any coordinate $j$. Two independent random tags differ on roughly $m/2 = 1024$ positions and trigger a $\{0,2\}$ conflict with probability $1 - (7/8)^{2048} \approx 1 - 2^{-395.3}$, refuting Sections~5.7 and~5.8 of~\cite{kumar2025qrlrfid}. Across $K$ passive sessions, all $2048$ bits of $z_t$ (and $z_r = P_r x_r$ from $c_6$) are uniquely locked with probability $(1 - 2^{-K})^{2048}$ ($99.988\%$ at $K=24$). Once $z_r$ is known, Step~4.3 leaks $P_r x_s = c_{11} - c_6 + z_r \bmod 257$ in cleartext on every session.
+
+\subsection{Attack 3: Noiseless Field Key Extraction Against Patched \QRLRFID{}}
+\label{subsec:atk3}
+
+Suppose a patched server $\QRLRFID^*$ rejects $\alpha=0$ or $\gamma=0$ and verifies $c_5 \stackrel{?}{=} x_t$ and $c_{10} \stackrel{?}{=} x_r$. Suppose $\QRLRFID^*$ also hashes the full tag tuple inside $c_7$. Even under all three patches, \QRLRFID{} fails to achieve ISIS hardness.
+
+\begin{theorem}[Polynomial-Time $\mathbb{F}_{257}$ Key Extraction]
+\label{thm:atk3}
+Given $K = m + \Delta$ passive transcripts of an honest tag ($\Delta \ge 20$), an eavesdropper recovers the server matrix $M_t = A_t P_t^{-1}\in\mathbb{F}_{257}^{n\times m}$, the 2048-bit tag secret $x_t\in\{0,1\}^m$ and $y_t = A_t x_t \bmod 257$ in $O(m^3)$ field operations without lattice reduction, and forges valid responses for any $\alpha\in\mathbb{Z}_{257}^\times$ against $\QRLRFID^*$.
+\end{theorem}
+
+\begin{proof}
+From the first $24$ transcripts of $c_1$, the attacker recovers $z_t = P_t x_t$. In every recorded session $k\in\{0,\dots,K-1\}$, subtracting $\alpha^{(k)} z_t$ from $\beta^{(k)} = P_t u_t^{(k)} + \alpha^{(k)} z_t$ yields the exact permuted session vector $w_t^{(k)} = P_t u_t^{(k)} \in \mathbb{F}_{257}^m$ with zero error noise. Because $A_t u_t^{(k)} = (A_t P_t^{-1})(P_t u_t^{(k)}) = M_t w_t^{(k)}$, the first $n=64$ coordinates of $c_3^{(k)}$ satisfy the noiseless affine equation
+\begin{equation}
+\big(c_3^{(k)}\big)_{[1..n]} = M_t w_t^{(k)} + (x_t)_{[1..n]} \pmod{257}.
+\label{eq:f257_affine}
+\end{equation}
+Subtracting session~$0$ from sessions $k=1,\dots,K-1$ eliminates $(x_t)_{[1..n]}$ and yields $\Delta Y = M_t \Delta W$ over the prime field $\mathbb{F}_{257}$. Because $u_t^{(k)}$ is uniform in $\mathbb{F}_{257}^m$ and $P_t$ is invertible, $\Delta W$ has full row rank $m$ with overwhelming probability for $\Delta=20$. Gaussian elimination recovers $M_t$ uniquely. Evaluating $v_t^{(0)} = M_t w_t^{(0)} = A_t u_t^{(0)}$ gives $x_t = c_3^{(0)} - (v_t^{(0)} \Vert H_2(v_t^{(0)})) \bmod 257$ and $y_t = M_t z_t$. To forge against any challenge $\alpha\in\mathbb{Z}_{257}^\times$ without knowing $P_t$, the attacker samples $w_t\xleftarrow{R}\mathbb{F}_{257}^m$, sets $v_t = M_t w_t$, and outputs $\beta = w_t + \alpha z_t$, $c_1 = z_t$ (corresponding to $x_1=\mathbf{0}_m$), $c_2 = H_1(c_1,v_t)$ and $c_3 = (v_t\Vert H_2(v_t)) + x_t$. Then $c_4 = M_t\beta - \alpha y_t = v_t$ and $c_5 = x_t$, passing $\QRLRFID^*$.
+\end{proof}
+
+\subsection{Attack 4: AVISPA Soundness Collapse and $O(N_T)$ Scan Gap}
+\label{subsec:atk4}
+
+Section~6 of~\cite{kumar2025qrlrfid} reported \texttt{SAFE} in AVISPA for two reasons that invalidate the formal model. First, Section~6.1.1 merged the tag and reader into one role \texttt{TR}. That merge erased the wireless link and the unbound $(\alpha,\beta,c_2,c_3)$ fields on the reader-server link. Second, Section~6.1.3 replaced all ten $\mathbb{Z}_{257}$ vectors with an ideal cipher \texttt{\{M'.X2'\}\_K}. That substitution hid zero-scalar annihilation, $\{0,1,2\}$ sums and noiseless $\mathbb{F}_{257}$ linearity. Storing distinct $(A_t P_t^{-1}, y_t)$ per tag without an index also forces the server to scan $O(N_T)$ rows per query. This linear scan contradicts Section~5.9 of~\cite{kumar2025qrlrfid}.
+
+\section{The Repaired \MLWERFID{} Protocol}
+\label{sec:repair}
+
+\subsection{Module-Lattice Parameters and Registration}
+\label{subsec:setup}
+
+\MLWERFID{} operates over $R_q = \mathbb{Z}_q[X]/(X^{256}+1)$ with prime $q = 8{,}380{,}417$ ($512 \mid q-1$, supporting 8-layer negacyclic NTT) and module rank $k=2$~\cite{fips204}. A public 32-byte seed $\rho_A$ expands into $\mathbf{A}\in R_q^{2\times 2}$. The server samples centered binomial secrets $\mathbf{s}_S,\mathbf{e}_S\in[-2,2]^{2\times 256}$, publishes $\mathsf{pk}_S = (\rho_A, \mathbf{t}_S = \mathbf{A}\mathbf{s}_S + \mathbf{e}_S)$, and maintains an $O(1)$ hash table mapping identifiers to public keys.
+
+Each tag $t$ receives a 128-bit identifier $\mathsf{tid}_t$ and a 32-byte secret seed $\sigma_t$. The seed expands into ternary witnesses $\mathbf{s}_t,\mathbf{e}_t\in\{-1,0,1\}^{2\times 256}$ with public key $\mathbf{t}_t = \mathbf{A}\mathbf{s}_t + \mathbf{e}_t \in R_q^2$ stored at the server. Tag non-volatile storage needs only $96$~B ($\rho_A$, $\sigma_t$, $\mathsf{tid}_t$ and a 16-B $\mathsf{pk}_S$ digest when readers broadcast $\mathbf{t}_S$). Storing compressed $\mathbf{t}_S$ directly on the tag uses $896$~B. Each registered reader $r$ similarly holds $\mathsf{rid}_r\in\{0,1\}^{128}$ and ternary $(\mathbf{s}_r,\mathbf{e}_r)$ with $\mathbf{t}_r = \mathbf{A}\mathbf{s}_r + \mathbf{e}_r$.
+
+\subsection{Five-Step Three-Party Mutual Authentication}
+\label{subsec:protocol}
+
+Let $B = 2^{17} = 131{,}072$, challenge weight $\kappa = 32$ ($B_{32} = \{c\in\{-1,0,1\}^{256} : \|c\|_1 = 32\}$) and response bound $B - \kappa = 131{,}040$. Define $\mathsf{Comp}_d(x) = \lfloor (2^d/q)x + 1/2\rfloor \bmod 2^d$ and $\mathsf{Decomp}_d(y) = \lfloor (q/2^d)y + 1/2\rfloor$.
+
+\begin{enumerate}
+\item \emph{Step~1 (Reader $\to$ Tag):} Reader $r$ samples $N_R\xleftarrow{R}\{0,1\}^{128}$ and transmits $(\mathsf{Query},N_R)$ ($16$~B).
+\item \emph{Step~2 (Tag $\to$ Reader):} Tag $t$ samples $N_T\xleftarrow{R}\{0,1\}^{128}$, forms payload $m_T = (\mathsf{tid}_t \Vert N_T)\in\{0,1\}^{256}$, derives $(\mathbf{r}_t,\mathbf{e}_{1,t},e_{2,t})\in[-2,2]^{2\times 256}\times[-2,2]^{2\times 256}\times[-2,2]^{256}$ via Fujisaki-Okamoto coin expansion $G(m_T, H(\mathsf{pk}_S))$, and encapsulates an 896-byte anonymous envelope $\mathsf{ct}_T = (\bar{\mathbf{u}}_t, \bar{v}_t)$:
+\begin{align}
+\bar{\mathbf{u}}_t &= \mathsf{Comp}_{12}(\mathbf{A}^\top\mathbf{r}_t + \mathbf{e}_{1,t}), \nonumber\\
+\bar{v}_t &= \mathsf{Comp}_4(\mathbf{t}_S^\top\mathbf{r}_t + e_{2,t} + \lfloor q/2\rfloor m_T), \label{eq:mlwe_kem}
+\end{align}
+with session key $K_{TS} = H_{\mathrm{kem}}(m_T, \mathsf{ct}_T)$. Tag $t$ then samples $\mathbf{y}_1,\mathbf{y}_2\xleftarrow{R}[-B,B]^{2\times 256}$, computes $\mathbf{w}_t = \mathbf{A}\mathbf{y}_1 + \mathbf{y}_2$, hashes $c_t = H_c(\mathsf{tid}_t, N_R, \mathsf{ct}_T, \mathbf{w}_t)\in B_{32}$, and sets $\mathbf{z}_{1,t} = \mathbf{y}_1 + c_t\mathbf{s}_t$ and $\mathbf{z}_{2,t} = \mathbf{y}_2 + c_t\mathbf{e}_t$, repeating if $\|\mathbf{z}_{1,t}\|_\infty > B-\kappa$ or $\|\mathbf{z}_{2,t}\|_\infty > B-\kappa$. Once accepted, tag $t$ encrypts $\pi_T = (c_t,\mathbf{z}_{1,t},\mathbf{z}_{2,t})$ under $K_{TS}$ as $\mathsf{ae}_T$ ($2{,}368$~B) and sends $\mathsf{msg}_T = (\mathsf{ct}_T,\mathsf{ae}_T)$ ($3{,}264$~B).
+\item \emph{Step~3 (Reader $\to$ Server):} Reader $r$ samples $N'_R\xleftarrow{R}\{0,1\}^{128}$, encapsulates $m_R = (\mathsf{rid}_r\Vert N'_R)$ into $\mathsf{ct}_R$ ($896$~B) with key $K_{RS}$, generates a rejection-sampled proof $\pi_R = (c_r,\mathbf{z}_{1,r},\mathbf{z}_{2,r})$ over the full context $\mathsf{ctx}_R = (N_R,N'_R,\mathsf{ct}_T,\mathsf{ae}_T,\mathsf{ct}_R)$, and sends $(N_R,N'_R,\mathsf{msg}_T,\mathsf{ct}_R,\pi_R)$ ($6{,}528$~B; $6{,}536$~B with framing).
+\item \emph{Step~4 (Server $\to$ Reader):} The server decapsulates $\mathsf{ct}_R$ with FO re-encryption check, fetches $\mathbf{t}_r$ in $O(1)$ time, and verifies $\|\mathbf{z}_{i,r}\|_\infty \le B-\kappa$, $\|c_r\|_1 = 32$ and $c_r = H_c(\mathsf{rid}_r,\mathsf{ctx}_R,\mathbf{A}\mathbf{z}_{1,r}+\mathbf{z}_{2,r}-c_r\mathbf{t}_r)$. It then decapsulates $\mathsf{ct}_T$ in $O(1)$ time, fetches $\mathbf{t}_t$ via $\mathsf{tid}_t$, authenticates and decrypts $\mathsf{ae}_T$, verifies $\pi_T$, and returns $\tau_{SR} = \HMAC(K_{RS},\mathsf{ctx}_R)$ and $\tau_{ST} = \HMAC(K_{TS}, \mathsf{tid}_t\Vert N_T\Vert N_R\Vert \mathsf{rid}_r)$ ($64$~B).
+\item \emph{Step~5 (Reader $\to$ Tag):} Reader $r$ verifies $\tau_{SR}$ and forwards $\tau_{ST}$ ($32$~B) to tag $t$, which verifies $\tau_{ST}$.
+\end{enumerate}
+
+\subsection{Security and Zero-Error Correctness Analysis}
+\label{subsec:security}
+
+Theorem~\ref{thm:repair} establishes envelope correctness, response uniformity and Module-SIS soundness for \MLWERFID{}.
+
+\begin{theorem}[Deterministic Zero Failure, Zero Leakage and Module-SIS Soundness]
+\label{thm:repair}
+Under \MLWERFID{} parameters ($q=8{,}380{,}417$, $k=2$, $B=131{,}072$, $\kappa=32$), three security properties hold.
+\begin{enumerate}
+\item \emph{Worst-case zero envelope error:} Decapsulating $\mathsf{ct}_T$ or $\mathsf{ct}_R$ incurs total LWE plus rounding perturbation at most $1{,}314{,}563 < \lfloor q/4\rfloor = 2{,}095{,}104$, yielding zero decryption errors across all valid noise draws.
+\item \emph{Exact response uniformity:} Conditioned on acceptance, $(\mathbf{z}_1,\mathbf{z}_2)$ is uniformly distributed on $[-(B-\kappa),B-\kappa]^{1024}$ independently of $(\mathbf{s},\mathbf{e})$ ($\Delta_{\mathrm{TV}} = 0$), with per-attempt acceptance rate $(262{,}081/262{,}145)^{1024} \approx 0.779$.
+\item \emph{Special soundness and transcript binding:} Every challenge $c\in B_{32}$ satisfies $c\neq 0$, and two accepting transcripts $(\mathbf{z}_1,\mathbf{z}_2,c)$ and $(\mathbf{z}'_1,\mathbf{z}'_2,c')$ ($c\neq c'$) yield $\mathbf{A}\Delta\mathbf{z}_1 + \Delta\mathbf{z}_2 = (c-c')\mathbf{t}$ with $\|\Delta\mathbf{z}_i\|_\infty \le 262{,}080 < q/2$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+For part~1, $\|\mathbf{e}_S^\top\mathbf{r} - \mathbf{s}_S^\top\mathbf{e}_1 + e_2\|_\infty \le 512(4) + 512(4) + 2 = 4{,}098$. Twelve-bit compression on $\mathbf{u}$ adds $|\Delta u_i| \le \lceil q/8192\rceil = 1{,}024$, contributing $\|\mathbf{s}_S^\top\Delta\mathbf{u}\|_\infty \le 512(2)(1{,}024) = 1{,}048{,}576$, while four-bit compression on $v$ adds $|\Delta v_i| \le \lceil q/32\rceil = 261{,}889$. Their sum is $1{,}314{,}563 < 2{,}095{,}104 = \lfloor q/4\rfloor$.
+
+For part~2, since $\|\mathbf{s}\|_\infty,\|\mathbf{e}\|_\infty\le 1$ and $\|c\|_1 = 32$, negacyclic multiplication satisfies $\|c\mathbf{s}\|_\infty,\|c\mathbf{e}\|_\infty\le 32 = \kappa$. For every shift $|\delta|\le\kappa$ and every target $|z|\le B-\kappa$, the unique preimage $y = z - \delta$ satisfies $|y|\le (B-\kappa)+\kappa = B$, giving identical point probability $(2B+1)^{-1024}$ independent of $(\mathbf{s},\mathbf{e})$.
+
+For part~3, $\|c\|_1 = 32 > 0$ excludes zero challenges. Subtracting two valid verification equations gives $\mathbf{A}(\mathbf{z}_1-\mathbf{z}'_1) + (\mathbf{z}_2-\mathbf{z}'_2) = (c-c')\mathbf{t} \bmod q$ with $\|\mathbf{z}_i-\mathbf{z}'_i\|_\infty \le 2(B-\kappa) = 262{,}080 < q/2$, forming a short SelfTargetMSIS solution. Binding $\mathsf{msg}_T$ inside $\mathsf{ctx}_R$ and $\mathsf{rid}_r$ inside $\tau_{ST}$ blocks ghost-tag MITM and rogue-reader relay under Module-LWE, Module-SIS and $\HMAC$ unforgeability.
+\end{proof}
+
+\section{Formal Verification and C11 Evaluation}
+\label{sec:eval}
+
+We validate all attacks and repairs using Lean~4.31.0 proofs and native C11 benchmarks.
+
+\begin{table}[!t]
+\centering
+\caption{Empirical Attack Rates and Resource Costs (\texttt{x86-64-Workstation}, 500 Trials)}
+\label{tab:comparison}
+\footnotesize
+\setlength{\tabcolsep}{2.2pt}
+\renewcommand{\arraystretch}{1.10}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Security / System Metric} & \textbf{\QRLRFID{}~\cite{kumar2025qrlrfid}} & \textbf{\MLWERFID{}} \\
+\midrule
+Honest 3-Party Completeness & $500/500$ ($100\%$) & $500/500$ ($100\%$) \\
+\texttt{ATK-1a} MITM Ghost-Tag & $500/500$ ($100\%$) & $0/500$ ($0.0\%$) \\
+\texttt{ATK-1b} 2-Query $P_r$ \& $x_s$ & $500/500$ ($100\%$) & $0/500$ ($0.0\%$) \\
+\texttt{ATK-1b} 0-Secret 3-Way Auth & $500/500$ ($100\%$) & $0/500$ ($0.0\%$) \\
+\texttt{ATK-1c} Rogue Rdr / Fake Srv & $500/500$ ($100\%$) & $0/500$ ($0.0\%$) \\
+\texttt{ATK-2} 2-Session Link Acc. & $1000/1000$ ($100\%$) & $52.8\%$ (coin) \\
+\texttt{ATK-2} 24-Session Exact $z_t$ & $200/200$ ($100\%$) & $0/200$ ($0.0\%$) \\
+\texttt{ATK-3} $\mathbb{F}_{257}$ Key ($m=2048$) & $20/20$ ($0.990\text{ s}$) & Hard (M-LWE) \\
+\texttt{ATK-3} vs.\ Patched $\QRLRFID^*$ & $500/500$ ($100\%$) & $0/500$ ($0.0\%$) \\
+\midrule
+Seeded Tag NVM Storage & $5{,}152\text{ B}$ & $\mathbf{96\text{ B}}$ ($53.7\times\downarrow$) \\
+Wireless Tag$\leftrightarrow$Rdr Bytes & $6{,}210\text{ B}$ ($6{,}946^*$) & $\mathbf{3{,}312\text{ B}}$ ($1.88\times\downarrow$) \\
+Total 3-Party Wire Bytes & $20{,}710\text{ B}$ ($23{,}236^*$) & $\mathbf{9{,}912\text{ B}}$ ($2.09\times\downarrow$) \\
+Tag / Reader C11 Latency & $0.073 / 0.108\text{ ms}$ & $0.173 / 0.167\text{ ms}$ \\
+Server Latency ($N_T = 1$) & $0.146\text{ ms}$ & $0.276\text{ ms}$ \\
+Server Latency ($N_T = 5{,}000$) & $57.910\text{ ms}$ & $\mathbf{0.279\text{ ms}}$ ($\mathbf{207.3\times\uparrow}$) \\
+\bottomrule
+\multicolumn{3}{@{}p{0.94\columnwidth}@{}} {\scriptsize $^*$Byte-packed 9-bit $\mathbb{Z}_{257}$ wire size vs.\ paper formula $m\log_2(257)$ bits.}
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_mlwe_rfid_eval.pdf}
+\caption{Native C11 measurements on \texttt{x86-64-Workstation}: (a) passive $\{0,1,2\}$ permuted-ID recovery across $K$ sessions and (b) server verification scaling across $N_T\in[1,5000]$ tags.}
+\label{fig:eval}
+\end{figure}
+
+\subsection{Lean 4.31.0 Mechanized Verification}
+\label{subsec:lean}
+
+We formalized twenty-eight theorems across four modules in Lean~4.31.0 with Mathlib~v4.31.0 (\texttt{VerifiedMLWERFID}), disallowing \texttt{sorry} and custom axioms.
+\begin{sloppypar}
+\begin{enumerate}
+\item \texttt{ZeroChallenge\allowbreak AndPermutation\allowbreak OracleAttack} ($7$ theorems): proves $\alpha=\gamma=0$ syndrome annihilation, ghost-tag MITM extraction $c_5 = x_{\mathrm{fake}}$, $\mathbb{Z}_{257}$ parity injectivity on $\mathrm{Fin}\,128\times\mathrm{Fin}\,2$, two-query recovery of $\pi_r\in S_{2048}$ and $x_s$, and offline server impersonation.
+\item \texttt{TernarySupport\allowbreak Unlinkability\allowbreak Collapse} ($7$ theorems): proves $\{0,1,2\}$ non-wrapping sums, deterministic zero/two bit locking, impossibility of $\{0,2\}$ conflicts on same-tag pairs, Hamming-weight permutation invariance and passive $P_r x_s$ leakage.
+\item \texttt{NoiselessF257\allowbreak AffineKey\allowbreak Extraction} ($7$ theorems): proves noiseless $w_t = P_t u_t$ unmasking, $c_3$ prefix linearity, difference cancellation, full-rank uniqueness of $M_t = A_t P_t^{-1}$, exact $x_t$ recovery, non-zero-challenge forgery against $\QRLRFID^*$ and linear unindexed scan cost.
+\item \texttt{ModuleLWEAnd\allowbreak RejectionSampling\allowbreak Repair} ($7$ theorems): proves the $1{,}314{,}563 < \lfloor q/4\rfloor$ compression bound, threshold bit recovery, exact bijective fiber uniformity of rejection sampling, centered no-wrap bounds, module verification completeness, short Module-SIS witness extraction and three-party MAC binding.
+\end{enumerate}
+\end{sloppypar}
+
+\subsection{Single-Core C11 Experimental Results}
+\label{subsec:c11}
+
+We implemented \QRLRFID{} ($m=2048, n=64, q=257$) and \MLWERFID{} ($n=256, k=2, q=8{,}380{,}417$) in portable C11. Both prototypes include self-contained 256-point negacyclic NTT and SHA-256 primitives compiled via \texttt{clang~22.1.4 -O3} on \texttt{x86-64-Workstation} (Ryzen Threadripper~7960X, single thread). Table~\ref{tab:comparison} and Fig.~\ref{fig:eval} report the measured results.
+
+Against \QRLRFID{}, \texttt{ATK-1a} succeeded in $500/500$ trials. In \texttt{ATK-1b}, two zero-secret queries recovered all $2048$ entries of $P_r$ and $x_s$ and passed Step~6.1 in $500/500$ trials. Rogue-reader relay and offline fake-server impersonation (\texttt{ATK-1c}) each succeeded in $500/500$ trials. In \texttt{ATK-2}, one passive packet locked $49.98\%$ of coordinates, while two sessions distinguished $500/500$ same-tag and $500/500$ distinct-tag pairs. Fig.~\ref{fig:eval}(a) shows exact 2048-bit $z_t$ recovery climbing from $54.5\%$ ($K=12$) and $97.5\%$ ($K=16$) to $100.0\%$ ($200/200$ at $K=24$). In \texttt{ATK-3}, $\mathbb{F}_{257}$ Gaussian elimination over $K=2068$ passive transcripts recovered $M_t$ and $x_t$ in $20/20$ trials ($989.80$~ms mean). Those extracted keys forged $500/500$ tag sessions against $\QRLRFID^*$.
+
+\MLWERFID{} accepted $500/500$ honest handshakes with $1.314$ mean rejection-sampling draws (matching theoretical $1/0.779 = 1.284$) and blocked $100\%$ of active attacks ($0/500$). Passive two-session linking yielded $52.80\%$ coin-toss accuracy. Seeded tag NVM dropped $53.7\times$ to $96$~B, while wireless tag-reader traffic fell $1.88\times$ to $3{,}312$~B. Total handshake traffic fell $2.09\times$ to $9{,}912$~B ($2.34\times$ against 9-bit byte packing). Tag and reader runtimes were $0.173$~ms and $0.167$~ms. In Fig.~\ref{fig:eval}(b), \QRLRFID{} server latency grew linearly from $0.146$~ms ($N_T=1$) to $11.722$~ms ($N_T=1000$) and $57.910$~ms ($N_T=5000$). \MLWERFID{} server latency remained flat at $0.276$--$0.279$~ms ($207.3\times$ faster at $N_T=5000$).
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+Symbolic protocol verifiers such as AVISPA cannot validate lattice schemes when modular arithmetic is abstracted as an ideal black-box cipher. We showed that \QRLRFID{} succumbs to two-query zero-secret permutation extraction, two-session passive $\{0,1,2\}$ linking and sub-second $\mathbb{F}_{257}$ Gaussian key recovery without lattice reduction. Our repaired \MLWERFID{} protocol combines an 896-byte zero-error Module-LWE envelope with Lyubashevsky rejection sampling and three-party transcript binding. It cuts seeded tag storage by $53.7\times$ and accelerates 5000-tag server verification by $207.3\times$ under mechanized Lean~4.31.0 proofs.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}
